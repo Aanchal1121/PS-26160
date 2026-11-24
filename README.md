@@ -65,18 +65,6 @@ For more details, see [architecture.md](architecture.md).
 - [Design Document](design.md) — Requirements, workflows, API design, data model, and testing approach.
 - [Folder Structure](folder-structure.md) — Proposed codebase organization and module responsibilities.
 
-## 🚀 Development Roadmap
-
-- [ ] Set up the project repository and development environment.
-- [ ] Implement PCAP/PCAPNG file input and packet parsing.
-- [ ] Build the normalized traffic data model.
-- [ ] Implement the initial rule-based security assessment engine.
-- [ ] Develop the FastAPI endpoints.
-- [ ] Build the React dashboard.
-- [ ] Add evidence-linked reporting.
-- [ ] Evaluate an optional ML-based traffic classification module.
-- [ ] Test using authorized sample captures and a controlled VPN lab.
-- [ ] Document results, limitations, and future improvements.
 
 
 
