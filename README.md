@@ -138,16 +138,6 @@ npm run build
 
 ---
 
-## ⚠️ Limitations & Pending Work
-
-### Current Limitations
-- **ESP payload cannot be decrypted:** Findings rely solely on observable outer packet metadata, unencrypted IKE negotiation headers/proposals (when captured), and optional user-supplied `lab_config`.
-- **ML traffic prediction is not configured/trained yet:** No trained model artifact (`data/models/traffic_classifier.joblib`) is shipped; the UI and API explicitly report `ML traffic prediction: Not configured yet` / `Model not configured`.
-- **Single HTML report output:** A single unified HTML report is generated per analysis (separate executive vs. technical reports and PDF export are not implemented).
-- **Sanitized synthetic samples:** Current files in `data/samples/` are synthetic test captures, not real-world enterprise or strongSwan lab captures.
-
-### Pending Work
-- Real controlled **strongSwan** Linux lab testbed setup and captured labeled datasets (`data/datasets/`).
-- Training and evaluating a real traffic-pattern ML model (`python -m app.ml.train` on real lab captures).
+odel (`python -m app.ml.train` on real lab captures).
 - Optional PDF report export, asynchronous background worker execution for large captures, and Alembic database migrations.
 - Optional installation of `tshark` / `scapy` if external dissector backends are desired alongside the built-in pure-Python parser.
