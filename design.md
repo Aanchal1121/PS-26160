@@ -2,322 +2,120 @@
 
 ## 1. Scope
 
-This document defines the implementation-level design for the SIH 26160 prototype. The first release focuses on uploaded PCAP/PCAPNG analysis. Live capture and automated testbed generation are later milestones, after offline analysis is reliable.
+This document defines the implemented MVP design and remaining backlog for **SIH 26160**. The current release focuses on offline `.pcap` and `.pcapng` upload analysis plus a built-in demo sample workflow. Live packet capture, real strongSwan lab datasets, trained ML artifacts, and PDF export remain pending.
 
-## 2. User workflow
+## 2. User Workflow
 
-1. Open the dashboard.
-2. Upload an authorized `.pcap` or `.pcapng` capture.
-3. Review validation and analysis status.
-4. Open the result summary.
-5. Inspect protocol observations and evidence-linked findings.
-6. Review the security score, evidence coverage, and ML prediction separately.
-7. Download the technical report.
+1. Open the React dashboard at `http://127.0.0.1:5173`.
+2. Either upload an authorized `.pcap`/`.pcapng` capture (optionally with label, notes, and `lab_config` JSON) or click **Run Demo Analysis** to analyze a built-in sanitized sample capture.
+3. Inspect the **Security Score** card (score, risk level, `provisional`/`complete` status, evidence coverage, and "Why this score" penalty/finding breakdown) and **ML Traffic-Pattern Prediction** status.
+4. Review **Packet Accounting** (`Total = IKE + ESP + AH + Other/non-IPsec`), source/destination IPs, protocol distribution pie chart, and traffic timeline bar chart.
+5. Inspect **Security Findings** with Severity, Basis (`Observed` / `Inferred` / `Not Evaluated`), Confidence %, frame evidence, and exact Recommended Fix.
+6. Navigate to dedicated **Results & Score**, **Findings** (filterable by severity/status), **Traffic Analysis** (flow table), and **Report** (sandboxed preview + HTML download) pages.
 
-## 3. Core modules
+## 3. Core Modules
 
-### 3.1 Capture intake
-Input:
-- Capture file.
-- Optional analysis label/notes.
+### 3.1 Capture Intake (`backend/app/services/capture_service.py`)
+- Accepts `.pcap` and `.pcapng` files up to `MAX_UPLOAD_SIZE_MB` (default 50 MB).
+- Sanitizes display filename (`sanitize_display_filename`), assigns a random `uuid4().hex` ID, verifies path containment inside `storage/uploads/`, computes SHA-256, and rejects empty (`0` bytes) or oversized uploads (`413 FILE_TOO_LARGE`).
 
-Validation:
-- Accept only configured file extensions.
-- Enforce upload size limits.
-- Generate a server-side random ID and safe storage name.
-- Reject empty files and malformed captures with a clear error.
-- Do not trust the uploaded filename as a filesystem path.
+### 3.2 Packet Parsing & Normalization (`backend/app/analyzer/`)
+Normalized packet fields (`NormalizedPacket`):
+- `frame_number`, `timestamp_epoch`, `timestamp_iso`, `packet_length`
+- `src_ip`, `dst_ip`, `ip_version`, `ip_protocol`, `protocol_name`
+- `src_port`, `dst_port`
+- `is_ike`, `is_esp`, `is_ah`, `is_natt_keepalive`
+- `ike_details`, `esp_details`, `ah_details`, `parse_notes`
 
-Output:
-- `analysis_id`
-- status
-- upload metadata (file size, hash, received time)
+### 3.3 Flow & Protocol Analysis (`flow_features.py`)
+Extracts:
+- `total_packets`, `total_bytes`, `duration_seconds`, `first_timestamp`, `last_timestamp`
+- `ip_versions`, `source_ips`, `destination_ips`, `protocol_counts`
+- `packet_size_stats` and `iat_stats` (`min`, `max`, `mean`, `std`)
+- Grouped `flows` (with observed ESP/AH SPIs) and 16-bucket `timeline` series.
 
-### 3.2 Packet parsing and normalization
-The parser should return normalized packet records, not expose parser-specific output directly to the rest of the application.
+### 3.4 Evidence & Provenance Model (`evidence.py`)
+Protocol observations carry:
+- `field`, `value`, `status` (`observed`, `configured`, `inferred`, `unknown`, `not_applicable`), `source` (`pcap`, `ike_parse`, `lab_config`, `rule`, `ml_model`), and frame-level `evidence` references.
+- Tunnel vs. Transport mode (`ipsec.mode`) and endpoint anti-replay enforcement (`ipsec.replay_protection`) remain `unknown` unless explicitly supplied via `lab_config`.
 
-Initial normalized packet fields:
-- `frame_number`
-- `timestamp`
-- `src_ip`, `dst_ip`
-- `ip_version`
-- `ip_protocol`
-- `src_port`, `dst_port` when present
-- `packet_length`
-- `is_ike`, `is_esp`, `is_ah`
-- `parse_notes`
+### 3.5 Security Rules (`backend/app/security/rules/`)
+Implemented rule families (`rule_version = "1.0.0"`, `policy_version = "1.0.0"`):
+1. **Algorithms (`ALG-001`, `ALG-002`):** Checks NULL, DES, 3DES/legacy block ciphers, and MD5/SHA-1/NONE integrity only when observed or configured; returns `Not Evaluated` (`insufficient_evidence`) otherwise.
+2. **Key Exchange (`KEX-001`..`KEX-004`):** Detects legacy IKEv1, IKEv1 Aggressive Mode, weak DH groups (`MODP_768`, `MODP_1024`, `MODP_1536`, Group 1/2/5, NONE), and missing PFS evidence.
+3. **SA Lifetime (`LIFE-001`):** Flags lifetimes `< 300s` or `> 86400s` when observed (e.g., IKEv1) or configured.
+4. **Replay Protection (`REP-001`, `REP-002`):** Flags disabled config or duplicate/zero ESP/AH sequence numbers as `Inferred` (`potential`), and reports `Not Evaluated` for passive endpoint anti-replay verification.
+5. **Protocol Visibility (`VIS-001`..`VIS-003`):** Flags absence of IPsec traffic, AH without ESP confidentiality, and adjacent non-IPsec traffic (`Inferred`).
+6. **Metadata Exposure (`META-001`, `META-002`):** Reports unencrypted IKE Vendor ID fingerprinting and observable encrypted ESP packet-size variation.
+7. **Configuration Completeness (`COV-001`):** Summarizes unverified key properties.
 
-Not every field exists in every packet. Nullable fields are expected.
+Every `FindingOut` includes:
+- `finding_id`, `rule_id`, `severity` (`critical`, `high`, `medium`, `low`, `info`)
+- `status` (`confirmed`, `potential`, `insufficient_evidence`)
+- `assessment_status` (`Observed`, `Inferred`, `Not Evaluated`)
+- `confidence_score` (`0.0`–`1.0`: `0.95`/`0.85` for Observed, `0.70`/`0.55` for Inferred, `0.0` for Not Evaluated)
+- `title`, `description`, `recommendation`, `evidence_refs`, `rule_version`
 
-### 3.3 Flow and protocol analysis
-Group packets into observable flows using available endpoint/protocol metadata. Extract:
-- total packets and bytes
-- first and last timestamp
-- mean/min/max packet size
-- inter-arrival-time summaries
-- IKE packet/exchange indicators when recognized
-- ESP/AH packet counts
-- IPv4/IPv6 distribution
-- visible endpoint and protocol metadata
+### 3.6 Security Scoring (`scoring.py`, `policy.py`)
+- Starts at `100` (`methodology_version = "1.0.0"`).
+- Penalties for `confirmed` (`Observed`) findings: `critical = 30`, `high = 20`, `medium = 10`, `low = 4`, `info = 0`.
+- `potential` (`Inferred`) findings apply `0.5 × severity_penalty` (`rounded`).
+- `insufficient_evidence` (`Not Evaluated`) findings apply **`0` penalty**.
+- Caps: `max_penalty_per_rule = 30`, `max_total_penalty = 100` (score clamped to `0`–`100`).
+- `evidence_coverage`: fraction of 6 key fields (`ike.version`, `ike.encryption_algorithm`, `ike.integrity_algorithm`, `ike.dh_group`, `ipsec.pfs_enabled`, `ipsec.replay_protection`) with status `observed` or `configured`.
+- `score_status` is `"provisional"` when `evidence_coverage < 0.70`, else `"complete"`.
+- `risk_level`: `"critical"` (`score < 40` or confirmed critical finding), `"high"` (`score < 65` or confirmed high), `"medium"` (`score < 85` or confirmed medium), else `"low"`.
 
-Do not assert Tunnel vs Transport mode based only on encrypted ESP payloads unless the parser has sufficient evidence. Record mode as `observed`, `inferred`, or `unknown`, with a reason.
+### 3.7 Optional ML Module (`backend/app/ml/`)
+- Defines 18 statistical capture features without IPs/ports/filenames (`features.py`).
+- `train.py` uses `StandardScaler` + `RandomForestClassifier` with `GroupShuffleSplit` on `session_id` to prevent session leakage.
+- Currently **no trained model artifact is configured** in `data/models/`, so `predict.py` returns `available: false` (`"Model not configured"`) and the dashboard displays `ML traffic prediction: Not configured yet`.
 
-### 3.4 Evidence model
-Every meaningful observation should carry provenance. Suggested schema:
+### 3.8 HTML Report Generation (`backend/app/reporting/`)
+- Generates one unified HTML assessment report (`report.html`) per completed analysis containing: metadata header, executive summary KPIs, protocol observations, score breakdown, findings table (with severity, `Observed`/`Inferred`/`Not Evaluated` basis, confidence, evidence, and recommendation), ML status, coverage gaps, and limitations/disclaimer.
+- Separate executive vs. technical reports and PDF export are not implemented in this MVP.
 
-```json
-{
-  "field": "ike.version",
-  "value": "IKEv2",
-  "status": "observed",
-  "source": "pcap",
-  "evidence": [
-    {
-      "frame_number": 12,
-      "timestamp": "2026-10-26T10:00:00Z",
-      "description": "IKE header parsed"
-    }
-  ]
-}
-```
-
-Allowed status values:
-- `observed`: directly parsed from the capture.
-- `configured`: read from an explicitly supplied lab/config file.
-- `inferred`: estimated from indirect features.
-- `unknown`: insufficient evidence.
-- `not_applicable`: field does not apply.
-
-### 3.5 Security rules
-Each rule should be a small, testable function that returns a finding or an insufficient-evidence status.
-
-Suggested finding fields:
-- `finding_id`
-- `rule_id`
-- `title`
-- `severity`: `critical`, `high`, `medium`, `low`, `info`
-- `status`: `confirmed`, `potential`, `insufficient_evidence`
-- `description`
-- `evidence_refs`
-- `recommendation`
-- `rule_version`
-
-Initial rule families:
-1. **Algorithm policy** — assess algorithm strength only when the algorithm is known.
-2. **Key exchange / DH / PFS** — assess observed or configured negotiation details when available.
-3. **SA lifetime** — compare known lifetime settings against documented policy.
-4. **Replay protection** — report only when state/configuration can be verified.
-5. **Protocol visibility** — identify visible IKE/ESP/AH and non-IPsec traffic without overclaiming.
-6. **Metadata exposure** — describe observable endpoints, packet timing, sizes, and volume.
-7. **Configuration completeness** — list security properties that could not be verified.
-
-Policy values should live in configuration, not be scattered as hard-coded constants. A rule should link to the policy version used.
-
-### 3.6 Security score
-Use a transparent, documented score, initially on a 0–100 scale:
-- Start at 100.
-- Subtract configured penalties for findings by severity.
-- Cap each rule's penalty and the total penalty.
-- Never subtract a penalty for an unknown value alone.
-- Show evidence coverage beside the score.
-- Mark the score `provisional` when key security properties are unknown or coverage is low.
-
-Illustrative starting penalties (tune and document after testing):
-- Critical: 30
-- High: 20
-- Medium: 10
-- Low: 4
-- Informational: 0
-
-The score is a prototype prioritization aid, not a formal certification or guarantee of security. Display the score methodology in the UI and report.
-
-### 3.7 ML traffic-pattern classifier
-First establish a labelled dataset generated from a controlled testbed. Potential classes may include broad traffic-pattern categories such as `interactive`, `bulk_transfer`, `streaming_like`, and `icmp_like`, but only include a class if the dataset can label it reliably.
-
-Candidate features:
-- packet size summaries
-- inter-arrival-time summaries
-- packet/byte rates
-- burstiness and direction ratios
-- flow duration
-- packet count distribution
-
-Avoid using raw identifiers or labels that leak the target class. Split train/test data by capture session or testbed run, not random packets from the same capture, to reduce leakage.
-
-Model output:
-- predicted class
-- per-class probabilities (where supported)
-- confidence
-- model version
-- supported classes
-- warning when confidence is low or the input is out-of-distribution
-
-Do not claim that traffic-pattern classification reveals the exact application inside encrypted ESP. Report “traffic pattern estimate,” not “application identified,” unless independently verified.
-
-### 3.8 Assessment aggregation
-Combine:
-- protocol observations
-- security findings
-- score and risk band
-- evidence coverage
-- ML traffic-pattern output (if model available)
-- parser/model/rule versions
-
-Keep rule-based security score independent of ML confidence.
-
-### 3.9 Report generation
-Report sections:
-1. Cover/analysis metadata.
-2. Executive summary.
-3. Capture and protocol overview.
-4. Security score, risk band, and methodology.
-5. Findings table (severity, status, evidence, recommendation).
-6. Traffic-pattern estimates and confidence, if available.
-7. Evidence coverage and unknown fields.
-8. Limitations and disclaimer.
-
-HTML is the first output format. PDF can be added after HTML output is stable.
-
-## 4. API design
-
-Base path: `/api/v1`
+## 4. API Design (`/api/v1`)
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| `GET` | `/health` | API health check |
-| `POST` | `/analyses` | Upload capture and create analysis |
-| `GET` | `/analyses/{analysis_id}` | Read status and metadata |
-| `GET` | `/analyses/{analysis_id}/summary` | Get protocol summary and score |
-| `GET` | `/analyses/{analysis_id}/findings` | List security findings |
-| `GET` | `/analyses/{analysis_id}/traffic` | Get traffic/flow statistics |
-| `GET` | `/analyses/{analysis_id}/report` | Download generated report when ready |
-| `DELETE` | `/analyses/{analysis_id}` | Delete analysis and associated artifacts |
+| `GET` | `/health` | Health check and parser/ML availability |
+| `GET` | `/analyses` | List recent analyses |
+| `GET` | `/analyses/samples` | List built-in demo sample captures |
+| `POST` | `/analyses/demo` | Run live analysis on a built-in sample (`?sample_name=...`) |
+| `POST` | `/analyses` | Upload `.pcap`/`.pcapng` and create/run analysis |
+| `GET` | `/analyses/{analysis_id}` | Analysis status and metadata |
+| `GET` | `/analyses/{analysis_id}/summary` | Capture overview (including IPs & packet counts), score, observations, ML status |
+| `GET` | `/analyses/{analysis_id}/findings` | Findings list with optional `?severity=` and `?status=` filters |
+| `GET` | `/analyses/{analysis_id}/traffic` | Traffic stats, flows, and timeline buckets |
+| `GET` | `/analyses/{analysis_id}/report` | Serve or download (`?download=true`) generated HTML report |
+| `DELETE` | `/analyses/{analysis_id}` | Delete analysis DB record, uploaded capture, and HTML report |
 
-For the first local prototype, analysis may run synchronously for small captures. Keep the response shape compatible with job-based processing so background execution can be added without redesigning the API.
+## 5. Data Model (`backend/app/db/models.py`)
 
-### Example analysis summary response
+- `analyses`: `id`, `original_filename`, `label`, `notes`, `stored_path`, `sha256`, `file_size`, `status`, `created_at`, `completed_at`, `parser_version`, `error_code`, `error_message`, `score`, `risk_level`, `score_status`, `evidence_coverage`, `methodology_json`, `report_path`
+- `protocol_observations`: `id`, `analysis_id`, `field`, `value_json`, `status`, `source`, `evidence_json`
+- `findings`: `id`, `finding_uid`, `analysis_id`, `rule_id`, `severity`, `status`, `assessment_status`, `confidence_score`, `title`, `description`, `recommendation`, `evidence_json`, `rule_version`
+- `traffic_summaries`: `id`, `analysis_id`, `summary_json`
+- `model_runs`: `id`, `analysis_id`, `model_name`, `model_version`, `prediction_json`, `metrics_reference`
 
-```json
-{
-  "analysis_id": "server-generated-id",
-  "status": "completed",
-  "capture": {
-    "packet_count": 1250,
-    "ip_versions": ["IPv4", "IPv6"],
-    "ike_packets": 14,
-    "esp_packets": 1100,
-    "ah_packets": 0
-  },
-  "security": {
-    "score": 78,
-    "risk_level": "medium",
-    "score_status": "provisional",
-    "evidence_coverage": 0.62
-  },
-  "ml": {
-    "available": false,
-    "reason": "Model not configured"
-  }
-}
-```
+## 6. Frontend Pages (`frontend/src/pages/`)
 
-Example numbers are illustrative only; never return these as computed results unless supported by the uploaded capture.
+- **Overview (`OverviewPage.tsx`):** Inline upload & demo runner, API status, Security Score hero card with "Why this score", honest ML status + limitations note, Packet Accounting (`Total = IKE + ESP + AH + Other/non-IPsec`), charts, Findings table, and Recent Analyses history.
+- **New Analysis (`NewAnalysisPage.tsx`):** Dedicated upload form with optional label, notes, and `lab_config` JSON input.
+- **Analysis Results (`AnalysisResultsPage.tsx`):** Full score breakdown, IPs, ML details, and protocol observations table with provenance badges.
+- **Findings (`FindingsPage.tsx`):** Filterable findings cards with expandable evidence and recommendations.
+- **Traffic Analysis (`TrafficPage.tsx`):** Charts, size/IAT stats, and flow table.
+- **Report (`ReportPage.tsx`):** Sandboxed HTML report preview and download button.
 
-## 5. Data model
+## 7. Error Handling (`backend/app/core/errors.py`)
 
-### Analysis
-- `id`
-- `original_filename` (display-only; sanitized)
-- `stored_path`
-- `sha256`
-- `status`
-- `created_at`, `completed_at`
-- `parser_version`
-- `error_code` (safe, non-sensitive)
+Stable client error codes: `INVALID_FILE_TYPE`, `FILE_TOO_LARGE`, `EMPTY_CAPTURE`, `UNSUPPORTED_CAPTURE`, `PARSER_UNAVAILABLE`, `ANALYSIS_FAILED`, `REPORT_NOT_READY`, `ANALYSIS_NOT_FOUND`, `VALIDATION_ERROR`.
 
-### ProtocolObservation
-- `id`
-- `analysis_id`
-- `field`
-- `value_json`
-- `status`
-- `source`
-- `evidence_json`
+## 8. Testing Strategy & Definition of Done
 
-### Finding
-- `id`
-- `analysis_id`
-- `rule_id`
-- `severity`
-- `status`
-- `title`
-- `description`
-- `recommendation`
-- `evidence_json`
-- `rule_version`
-
-### TrafficSummary
-- `id`
-- `analysis_id`
-- `summary_json`
-
-### ModelRun
-- `id`
-- `analysis_id`
-- `model_name`
-- `model_version`
-- `prediction_json`
-- `metrics_reference`
-
-Use database migrations once the schema begins changing; do not rely on manually editing an existing database.
-
-## 6. Frontend design
-
-Pages:
-- **Overview:** total analyses, latest analyses, API/system status.
-- **New Analysis:** capture upload, validation messages, progress/status.
-- **Analysis Results:** score, risk band, evidence coverage, protocol summary.
-- **Findings:** filter by severity/status and expand evidence/recommendation.
-- **Traffic Analysis:** packet/byte trends and flow summaries.
-- **Report:** preview and download.
-
-UI principles:
-- Clearly label “Observed,” “Configured,” “Inferred,” and “Unknown.”
-- Do not use colour alone to communicate severity; include text labels.
-- Always show why a finding exists and what evidence supports it.
-- Show ML confidence separately from security score.
-- Make empty states and parser errors understandable.
-
-## 7. Error handling
-
-Use stable error codes such as:
-- `INVALID_FILE_TYPE`
-- `FILE_TOO_LARGE`
-- `EMPTY_CAPTURE`
-- `UNSUPPORTED_CAPTURE`
-- `PARSER_UNAVAILABLE`
-- `ANALYSIS_FAILED`
-- `REPORT_NOT_READY`
-- `ANALYSIS_NOT_FOUND`
-
-Return a short message to the UI and log technical details on the server without exposing stack traces to the user.
-
-## 8. Testing strategy
-
-- Unit tests for parsing normalization, evidence status, each security rule, scoring, and schema validation.
-- API tests for upload validation, status/result retrieval, deletion, and error responses.
-- Fixture captures from a controlled lab with known expected characteristics.
-- ML tests for schema consistency, low-confidence behaviour, and train/test separation.
-- Integration tests from upload to report generation.
-- Security tests for oversized uploads, path traversal filenames, malformed captures, and command injection resistance.
-
-## 9. Definition of done for the first MVP
-
-- User can upload a valid PCAP/PCAPNG.
-- API returns a normalized protocol/traffic summary.
-- Findings are evidence-linked and distinguish unknown from confirmed.
-- Score methodology and evidence coverage are visible.
-- ML is optional and does not fabricate a result when unavailable.
-- Dashboard can display results and download an HTML report.
-- Tests cover the main success and failure paths.
-- Documentation states limitations and how to run the project locally.
+- **Unit tests (`backend/tests/unit/`):** Parser/IKE/NAT-T/IPv6 decoding, evidence provenance, all 7 rule families (`Observed`/`Inferred`/`Not Evaluated` & confidence), scoring caps/provisional status, and ML feature schema + session split.
+- **API tests (`backend/tests/api/`):** Health, upload validation, path traversal sanitization, delete cleanup, and `/analyses/samples` + `/analyses/demo`.
+- **Integration tests (`backend/tests/integration/`):** End-to-end upload-to-HTML-report verification across all 3 sample captures including XSS escaping.
+- **MVP Status:** All core MVP items are complete and verified (`21 passed` pytest tests; `tsc -b && vite build` passes).
+- **Pending Items:** Controlled strongSwan testbed captures & labeled dataset, trained ML model artifact, PDF report export, async background job processing, and Alembic migrations.

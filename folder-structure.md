@@ -1,265 +1,184 @@
 # Folder Structure — AI-Powered IPsec VPN Protocol Analyzer
 
-## 1. Recommended repository layout
+## 1. Actual Project Tree
+
+*(Excludes `.git/`, `.venv/`, `node_modules/`, `dist/`, `__pycache__/`, `.pytest_cache/`, `tsconfig.tsbuildinfo`, runtime SQLite database files, and runtime files in `storage/uploads/` and `storage/reports/`.)*
 
 ```text
-ipsec-vpn-analyzer/
-├── README.md
-├── architecture.md
-├── design.md
-├── folder-structure.md
-├── .gitignore
-├── .env.example
-├── docker-compose.yml                 # Optional, add when container setup is needed
-│
+PS-26160/
 ├── backend/
-│   ├── pyproject.toml                 # Or requirements.txt; choose one primary dependency format
-│   ├── requirements-dev.txt           # Optional development/test dependencies
 │   ├── app/
-│   │   ├── __init__.py
-│   │   ├── main.py                    # FastAPI app creation and router registration
-│   │   ├── core/
-│   │   │   ├── __init__.py
-│   │   │   ├── config.py               # Environment settings and safe defaults
-│   │   │   ├── logging_config.py       # Structured application logging
-│   │   │   └── errors.py               # Shared exceptions and API error mapping
-│   │   ├── api/
-│   │   │   ├── __init__.py
-│   │   │   ├── deps.py                 # Shared API dependencies
-│   │   │   └── v1/
-│   │   │       ├── __init__.py
-│   │   │       ├── router.py           # Combines v1 endpoints
-│   │   │       └── endpoints/
-│   │   │           ├── __init__.py
-│   │   │           ├── health.py       # GET /health
-│   │   │           ├── analyses.py     # Upload, status, delete analysis
-│   │   │           ├── findings.py     # Finding list/detail endpoints
-│   │   │           └── reports.py      # Report download endpoint
-│   │   ├── schemas/
-│   │   │   ├── __init__.py
-│   │   │   ├── analysis.py             # Request/response models
-│   │   │   ├── protocol.py             # Protocol observation schemas
-│   │   │   ├── finding.py              # Security finding schema
-│   │   │   └── traffic.py              # Traffic summary schema
-│   │   ├── db/
-│   │   │   ├── __init__.py
-│   │   │   ├── session.py              # Database connection/session
-│   │   │   ├── models.py               # SQLAlchemy models
-│   │   │   └── migrations/             # Add Alembic migrations when needed
-│   │   ├── services/
-│   │   │   ├── __init__.py
-│   │   │   ├── analysis_service.py     # Orchestrates one analysis
-│   │   │   ├── capture_service.py      # Capture intake and safe file handling
-│   │   │   ├── protocol_service.py     # Protocol/flow analysis coordination
-│   │   │   ├── assessment_service.py   # Rules + score aggregation
-│   │   │   └── report_service.py       # Report generation
 │   │   ├── analyzer/
 │   │   │   ├── __init__.py
-│   │   │   ├── parser_base.py          # Parser interface
-│   │   │   ├── tshark_parser.py        # tshark-backed parser
-│   │   │   ├── scapy_parser.py         # Optional alternative/parser helper
-│   │   │   ├── normalizer.py           # Parser output -> normalized records
-│   │   │   ├── flow_features.py        # Flow statistics and feature extraction
-│   │   │   └── evidence.py              # Evidence references and provenance
-│   │   ├── security/
+│   │   │   ├── builtin_parser.py          # Pure-Python PCAP & PCAPNG packet parser
+│   │   │   ├── evidence.py                # Provenance-tagged protocol observations
+│   │   │   ├── flow_features.py           # Flow grouping, packet/IAT stats, timeline buckets
+│   │   │   ├── ike_dissector.py           # IKEv1/IKEv2 and NAT-T payload dissector
+│   │   │   ├── normalizer.py              # Parser backend selection & normalization
+│   │   │   ├── parser_base.py             # CaptureParser interface & NormalizedPacket
+│   │   │   ├── scapy_parser.py            # Optional Scapy parser wrapper
+│   │   │   └── tshark_parser.py           # Optional tshark parser wrapper (shell=False)
+│   │   ├── api/
+│   │   │   ├── v1/
+│   │   │   │   ├── endpoints/
+│   │   │   │   │   ├── __init__.py
+│   │   │   │   │   ├── analyses.py        # Upload, demo, list, summary, traffic, delete
+│   │   │   │   │   ├── findings.py        # Filterable findings endpoint
+│   │   │   │   │   ├── health.py          # API & parser/ML availability check
+│   │   │   │   │   └── reports.py         # HTML report preview/download
+│   │   │   │   ├── __init__.py
+│   │   │   │   └── router.py              # Combines v1 routers
 │   │   │   ├── __init__.py
-│   │   │   ├── engine.py               # Runs all enabled security rules
-│   │   │   ├── scoring.py              # Transparent score calculation
-│   │   │   ├── policy.py               # Configurable security policy values
-│   │   │   └── rules/
-│   │   │       ├── __init__.py
-│   │   │       ├── algorithms.py       # Known algorithm policy checks
-│   │   │       ├── key_exchange.py     # DH/PFS checks when evidence exists
-│   │   │       ├── sa_lifetime.py      # SA lifetime checks
-│   │   │       ├── replay_protection.py# Replay protection evidence checks
-│   │   │       └── metadata_exposure.py# Observable metadata assessment
+│   │   │   └── deps.py                    # FastAPI DB & settings dependencies
+│   │   ├── core/
+│   │   │   ├── __init__.py
+│   │   │   ├── config.py                  # Environment-driven Settings & safe defaults
+│   │   │   ├── errors.py                  # Stable error codes & safe JSON handlers
+│   │   │   └── logging_config.py          # Structured application logging
+│   │   ├── db/
+│   │   │   ├── __init__.py
+│   │   │   ├── models.py                  # SQLAlchemy ORM models
+│   │   │   └── session.py                 # SQLite engine & session factory
 │   │   ├── ml/
 │   │   │   ├── __init__.py
-│   │   │   ├── features.py             # ML feature schema
-│   │   │   ├── predict.py              # Load model and produce predictions
-│   │   │   ├── train.py                # Offline training script
-│   │   │   └── evaluate.py              # Metrics and validation
-│   │   └── reporting/
-│   │       ├── __init__.py
-│   │       ├── templates/
-│   │       │   └── report.html         # HTML report template
-│   │       └── render.py               # Populate and export report
-│   │
+│   │   │   ├── evaluate.py                # Accuracy, macro F1, confusion matrix
+│   │   │   ├── features.py                # 18 leak-free statistical capture features
+│   │   │   ├── predict.py                 # Optional ML predictor (graceful unavailable mode)
+│   │   │   └── train.py                   # Offline session-split training script
+│   │   ├── reporting/
+│   │   │   ├── templates/
+│   │   │   │   └── report.html            # Autoescaped Jinja2 HTML report template
+│   │   │   ├── __init__.py
+│   │   │   └── render.py                  # HTML report renderer
+│   │   ├── schemas/
+│   │   │   ├── __init__.py
+│   │   │   ├── analysis.py                # Analysis, score, ML, health, sample schemas
+│   │   │   ├── finding.py                 # Security finding & basis/confidence schemas
+│   │   │   ├── protocol.py                # Observation & evidence reference schemas
+│   │   │   └── traffic.py                 # Flow, timeline, and traffic summary schemas
+│   │   ├── security/
+│   │   │   ├── rules/
+│   │   │   │   ├── __init__.py
+│   │   │   │   ├── algorithms.py          # Encryption & integrity policy checks
+│   │   │   │   ├── configuration_completeness.py # Unknown-field coverage summary
+│   │   │   │   ├── key_exchange.py        # IKEv1/IKEv2, Aggressive Mode, DH, PFS
+│   │   │   │   ├── metadata_exposure.py   # Vendor ID & packet-size metadata checks
+│   │   │   │   ├── protocol_visibility.py # IPsec presence, AH-only, non-IPsec traffic
+│   │   │   │   ├── replay_protection.py   # Config & ESP/AH sequence anomaly checks
+│   │   │   │   └── sa_lifetime.py         # SA lifetime policy checks
+│   │   │   ├── __init__.py
+│   │   │   ├── engine.py                  # Deterministic rule runner & basis/confidence mapping
+│   │   │   ├── policy.py                  # Centralized versioned rule/scoring policy
+│   │   │   └── scoring.py                 # 0-100 scoring, caps, provisional coverage logic
+│   │   ├── services/
+│   │   │   ├── __init__.py
+│   │   │   ├── analysis_service.py        # End-to-end job orchestration & persistence
+│   │   │   ├── assessment_service.py      # Rules + scoring + optional ML coordination
+│   │   │   ├── capture_service.py         # Safe upload/sample storage & deletion
+│   │   │   ├── protocol_service.py        # Parsing + flow summary + observations
+│   │   │   └── report_service.py          # Managed HTML report persistence
+│   │   ├── __init__.py
+│   │   └── main.py                        # FastAPI app factory, CORS, lifespan DB init
+│   ├── scripts/
+│   │   ├── check_tshark.py                # Check optional tshark/scapy availability
+│   │   └── generate_samples.py            # Generate sanitized demo captures in data/samples/
 │   ├── tests/
-│   │   ├── conftest.py
-│   │   ├── unit/
-│   │   │   ├── test_normalizer.py
-│   │   │   ├── test_evidence.py
-│   │   │   ├── test_scoring.py
-│   │   │   └── test_security_rules.py
 │   │   ├── api/
-│   │   │   └── test_analyses_api.py
-│   │   └── integration/
-│   │       └── test_analysis_pipeline.py
-│   └── scripts/
-│       ├── check_tshark.py             # Verify parser dependency
-│       └── create_demo_capture.md       # Notes for generating controlled test data
-│
-├── frontend/
-│   ├── package.json
-│   ├── vite.config.ts
-│   ├── tsconfig.json
-│   ├── index.html
-│   └── src/
-│       ├── main.tsx
-│       ├── App.tsx
-│       ├── api/
-│       │   ├── client.ts               # API base URL and shared request handling
-│       │   └── analyses.ts             # Analysis-related API calls
-│       ├── components/
-│       │   ├── layout/
-│       │   ├── charts/
-│       │   ├── findings/
-│       │   └── common/
-│       ├── pages/
-│       │   ├── OverviewPage.tsx
-│       │   ├── NewAnalysisPage.tsx
-│       │   ├── AnalysisResultsPage.tsx
-│       │   ├── FindingsPage.tsx
-│       │   ├── TrafficPage.tsx
-│       │   └── ReportPage.tsx
-│       ├── types/
-│       │   ├── analysis.ts
-│       │   ├── finding.ts
-│       │   └── traffic.ts
-│       └── utils/
-│           ├── formatters.ts
-│           └── severity.ts
-│
+│   │   │   └── test_analyses_api.py       # API validation, traversal, delete, demo tests
+│   │   ├── integration/
+│   │   │   └── test_analysis_pipeline.py  # End-to-end sample pipeline & XSS escaping tests
+│   │   ├── unit/
+│   │   │   ├── test_evidence.py           # Provenance & lab_config tests
+│   │   │   ├── test_ml.py                 # ML schema, session split, unavailable fallback
+│   │   │   ├── test_normalizer.py         # PCAP/PCAPNG, IKE, NAT-T, IPv6/AH parser tests
+│   │   │   ├── test_scoring.py            # Score caps, unknown non-penalty, provisional tests
+│   │   │   └── test_security_rules.py     # Rule accuracy & Observed/Inferred/Not Evaluated
+│   │   └── conftest.py                    # Isolated temp DB & TestClient fixtures
+│   ├── pyproject.toml
+│   ├── requirements-dev.txt
+│   └── requirements.txt
 ├── data/
-│   ├── README.md                       # Explain safe local data handling
-│   ├── samples/                        # Small, sanitized, authorized sample captures only
 │   ├── datasets/
-│   │   ├── README.md                   # Dataset provenance, labels, split strategy
-│   │   └── .gitkeep
-│   └── models/
-│       └── .gitkeep                    # Do not commit large model artifacts by default
-│
-├── storage/
-│   ├── uploads/
-│   │   └── .gitkeep                    # Runtime uploads; ignored by Git
-│   ├── reports/
-│   │   └── .gitkeep                    # Runtime reports; ignored by Git
-│   └── .gitkeep
-│
+│   │   ├── .gitkeep
+│   │   └── README.md                      # Planned dataset provenance & split rules
+│   ├── models/
+│   │   └── .gitkeep                       # Optional ML model directory (empty by default)
+│   ├── samples/
+│   │   ├── esp_only_capture.pcapng        # Sanitized ESP-only NAT-T demo capture
+│   │   ├── ikev1_weak_des_dh2.pcap        # Sanitized weak IKEv1 demo capture
+│   │   └── ikev2_aes_gcm_strong.pcap      # Sanitized strong IKEv2 demo capture
+│   └── README.md
+├── docs/
+│   ├── api.md
+│   ├── dataset-methodology.md
+│   ├── demo-script.md
+│   ├── scoring-methodology.md
+│   └── testing.md
+├── frontend/
+│   ├── src/
+│   │   ├── api/
+│   │   │   ├── analyses.ts                # Typed API calls for analyses, demo, report
+│   │   │   └── client.ts                  # Fetch wrapper & API error parsing
+│   │   ├── components/
+│   │   │   ├── charts/
+│   │   │   │   └── TrafficCharts.tsx      # Recharts protocol donut & timeline bar charts
+│   │   │   ├── common/
+│   │   │   │   └── StatusBadge.tsx        # Severity, assessment basis & observation badges
+│   │   │   ├── findings/
+│   │   │   │   └── FindingCard.tsx        # Expandable finding card with evidence refs
+│   │   │   └── layout/
+│   │   │       └── AppShell.tsx           # Sidebar navigation & live API status indicator
+│   │   ├── context/
+│   │   │   └── AnalysisContext.tsx        # Shared active analysis ID & API health polling
+│   │   ├── pages/
+│   │   │   ├── AnalysisResultsPage.tsx    # Detailed summary, score, observations, ML status
+│   │   │   ├── FindingsPage.tsx           # Filterable findings list
+│   │   │   ├── NewAnalysisPage.tsx        # Advanced upload with label/notes/lab_config
+│   │   │   ├── OverviewPage.tsx           # Main dashboard (upload, demo, cards, charts, table)
+│   │   │   ├── ReportPage.tsx             # Sandboxed HTML report preview & download
+│   │   │   └── TrafficPage.tsx            # Traffic stats, charts, and flow table
+│   │   ├── types/
+│   │   │   ├── analysis.ts
+│   │   │   ├── finding.ts
+│   │   │   └── traffic.ts
+│   │   ├── utils/
+│   │   │   ├── formatters.ts
+│   │   │   └── severity.ts
+│   │   ├── App.tsx
+│   │   ├── index.css
+│   │   ├── main.tsx
+│   │   └── vite-env.d.ts
+│   ├── index.html
+│   ├── package-lock.json
+│   ├── package.json
+│   ├── tsconfig.json
+│   └── vite.config.ts
 ├── lab/
-│   ├── README.md                       # Authorized testbed setup notes
+│   ├── scenarios/
+│   │   └── README.md
 │   ├── strongswan/
-│   │   └── README.md                   # Lab configuration guidance; no real secrets
-│   └── scenarios/
-│       └── README.md                   # Tunnel/Transport and other scenario definitions
-│
-└── docs/
-    ├── api.md
-    ├── scoring-methodology.md
-    ├── dataset-methodology.md
-    ├── testing.md
-    └── demo-script.md
-```
-
-## 2. Folder responsibilities
-
-- `backend/app/api/`: HTTP endpoints only; keep parsing and scoring logic out of route handlers.
-- `backend/app/services/`: coordinates workflows across modules.
-- `backend/app/analyzer/`: packet parsing, normalization, flow features, and evidence.
-- `backend/app/security/`: deterministic checks and transparent score calculation.
-- `backend/app/ml/`: offline training, evaluation, and optional prediction.
-- `backend/app/reporting/`: report templates and rendering.
-- `backend/app/db/`: persistent metadata and migrations.
-- `backend/tests/`: unit, API, and end-to-end pipeline tests.
-- `frontend/src/`: dashboard pages, reusable components, API client, and TypeScript types.
-- `data/`: sanitized sample captures, dataset documentation, and model artifacts.
-- `storage/`: runtime uploads and generated reports; never commit private captures.
-- `lab/`: controlled IPsec testbed notes and repeatable scenarios.
-- `docs/`: project-level technical documentation.
-
-## 3. Important `.gitignore` entries
-
-```gitignore
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-
-# Frontend
-node_modules/
-dist/
-coverage/
-
-# Secrets and environment
-.env
-.env.*
-!.env.example
-
-# Runtime files and captures
-storage/uploads/*
-!storage/uploads/.gitkeep
-storage/reports/*
-!storage/reports/.gitkeep
-*.pcap
-*.pcapng
-*.key
-*.pem
-*.p12
-*.pfx
-
-# Local database
-*.db
-*.sqlite
-*.sqlite3
-
-# Model artifacts / large generated data
-data/models/*
-!data/models/.gitkeep
-data/datasets/*
-!data/datasets/README.md
-!data/datasets/.gitkeep
-
-# OS / editor
-.DS_Store
-Thumbs.db
-.vscode/
-.idea/
-```
-
-Only add sanitized sample captures to version control when you have permission to share them and have checked that they contain no sensitive information.
-
-## 4. Build the repository incrementally
-
-Do not create every file and implement every module on day one. Begin with this minimum structure:
-
-```text
-ipsec-vpn-analyzer/
-├── README.md
+│   │   └── README.md
+│   └── README.md                          # Planned controlled strongSwan testbed notes
+├── storage/
+│   ├── reports/
+│   │   └── .gitkeep                       # Runtime HTML reports (ignored by Git)
+│   ├── uploads/
+│   │   └── .gitkeep                       # Runtime uploaded captures (ignored by Git)
+│   └── .gitkeep
+├── .env.example                           # Safe environment variable placeholders
+├── .gitignore
 ├── architecture.md
 ├── design.md
 ├── folder-structure.md
-├── .gitignore
-├── backend/
-│   ├── requirements.txt
-│   └── app/
-│       ├── __init__.py
-│       └── main.py
-├── backend/tests/
-└── frontend/
+└── README.md
 ```
 
-Then add analyzer, security, database, ML, reporting, and lab folders as each milestone begins. Empty folders are not tracked by Git unless they contain a file such as `.gitkeep`.
+## 2. Folder Responsibilities
 
-## 5. Naming conventions
-
-- Python modules/functions: `snake_case`.
-- Python classes: `PascalCase`.
-- React components: `PascalCase.tsx`.
-- API endpoints: plural nouns, under `/api/v1`.
-- Test files: `test_*.py`.
-- Configuration: environment variables with safe defaults; secrets only in local `.env`, never committed.
+- **`backend/app/`:** FastAPI modular monolith separating HTTP routes (`api/`), workflow coordination (`services/`), packet/IKE parsing (`analyzer/`), deterministic security checks & scoring (`security/`), SQLite ORM persistence (`db/`), HTML report rendering (`reporting/`), and optional ML scaffolding (`ml/`).
+- **`backend/scripts/` & `backend/tests/`:** Helper scripts and pytest unit, API, and integration tests.
+- **`frontend/src/`:** React + TypeScript + Vite dashboard pages, Recharts visualizations, typed API client, and shared context/layout components.
+- **`data/`:** Contains 3 sanitized synthetic sample captures in `samples/`, plus `datasets/` and `models/` placeholders for future lab-captured ML training.
+- **`storage/`:** Runtime directory for uploaded captures (`uploads/`) and rendered HTML reports (`reports/`); contents are git-ignored except `.gitkeep`.
+- **`lab/`:** Documentation for a future controlled strongSwan testbed (no real keys or active lab environment currently included).
+- **`docs/`:** Technical reference docs covering API endpoints, scoring methodology, dataset rules, testing commands, and demo walkthrough.

@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Frontend
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Secrets and environment
+.env
+.env.*
+!.env.example
+
+# Runtime files and captures
+storage/uploads/*
+!storage/uploads/.gitkeep
+storage/reports/*
+!storage/reports/.gitkeep
+*.pcap
+*.pcapng
+!data/samples/*.pcap
+!data/samples/*.pcapng
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Local database
+*.db
+*.sqlite
+*.sqlite3
+
+# Model artifacts / large generated data
+data/models/*
+!data/models/.gitkeep
+data/datasets/*
+!data/datasets/README.md
+!data/datasets/.gitkeep
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

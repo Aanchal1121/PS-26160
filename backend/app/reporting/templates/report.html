@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IPsec VPN Security Assessment Report — {{ summary.analysis_id }}</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #1d4ed8;
+      --critical: #b91c1c;
+      --high: #c2410c;
+      --medium: #b45309;
+      --low: #0369a1;
+      --info: #475569;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 32px 20px;
+      line-height: 1.5;
+    }
+    .container { max-width: 1024px; margin: 0 auto; }
+    .header {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 28px 32px;
+      border-radius: 10px;
+      margin-bottom: 24px;
+    }
+    .header h1 { margin: 0 0 8px 0; font-size: 24px; }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px 20px;
+      margin-top: 14px;
+      font-size: 13px;
+      color: #cbd5e1;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 22px 24px;
+      margin-bottom: 20px;
+    }
+    .card h2 {
+      margin: 0 0 14px 0;
+      font-size: 18px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 14px;
+    }
+    .kpi {
+      background: #f1f5f9;
+      border-radius: 8px;
+      padding: 14px;
+    }
+    .kpi .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .val { font-size: 24px; font-weight: 700; margin-top: 4px; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      border: 1px solid currentColor;
+    }
+    .sev-critical { color: var(--critical); background: #fef2f2; }
+    .sev-high { color: var(--high); background: #fff7ed; }
+    .sev-medium { color: var(--medium); background: #fffbeb; }
+    .sev-low { color: var(--low); background: #f0f9ff; }
+    .sev-info { color: var(--info); background: #f8fafc; }
+    .status-observed { color: #166534; background: #f0fdf4; }
+    .status-configured { color: #1d4ed8; background: #eff6ff; }
+    .status-inferred { color: #7e22ce; background: #faf5ff; }
+    .status-unknown { color: #475569; background: #f1f5f9; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { background: #f8fafc; font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; }
+    .note-box {
+      background: #fffbeb;
+      border-left: 4px solid #d97706;
+      padding: 12px 16px;
+      border-radius: 4px;
+      font-size: 14px;
+      margin-top: 12px;
+    }
+    .muted { color: var(--muted); font-size: 13px; }
+    ul.ev-list { margin: 4px 0 0 18px; padding: 0; font-size: 12px; color: var(--muted); }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .card { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- 1. Cover / Analysis Metadata -->
+    <div class="header">
+      <h1>IPsec VPN Security Assessment Report</h1>
+      <div>Analysis ID: <code>{{ summary.analysis_id }}</code>{% if summary.label %} — {{ summary.label }}{% endif %}</div>
+      <div class="meta-grid">
+        <div><strong>Capture File:</strong> {{ summary.original_filename }}</div>
+        <div><strong>SHA-256:</strong> <code>{{ sha256[:16] }}...</code></div>
+        <div><strong>Parser:</strong> {{ summary.parser_version or "unknown" }}</div>
+        <div><strong>Generated (UTC):</strong> {{ generated_at }}</div>
+      </div>
+    </div>
+
+    <!-- 2. Executive Summary -->
+    <div class="card">
+      <h2>1. Executive Summary</h2>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="label">Security Score</div>
+          <div class="val">{{ summary.security.score }} / {{ summary.security.max_score }}</div>
+          <div class="muted">Status: {{ summary.security.score_status | upper }}</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Risk Level</div>
+          <div class="val"><span class="badge sev-{{ summary.security.risk_level }}">{{ summary.security.risk_level }}</span></div>
+        </div>
+        <div class="kpi">
+          <div class="label">Evidence Coverage</div>
+          <div class="val">{{ (summary.security.evidence_coverage * 100) | round(0) | int }}%</div>
+        </div>
+        <div class="kpi">
+          <div class="label">Total Packets</div>
+          <div class="val">{{ summary.capture.packet_count }}</div>
+          <div class="muted">IKE: {{ summary.capture.ike_packets }} | ESP: {{ summary.capture.esp_packets }} | AH: {{ summary.capture.ah_packets }}</div>
+        </div>
+      </div>
+      <div class="note-box">
+        {{ summary.security.coverage_note }}
+      </div>
+    </div>
+
+    <!-- 3. Capture & Protocol Overview -->
+    <div class="card">
+      <h2>2. Capture and Protocol Overview</h2>
+      <p class="muted">
+        Duration: {{ summary.capture.duration_seconds }}s | Total Bytes: {{ summary.capture.total_bytes }} |
+        IP Versions: {{ summary.capture.ip_versions | join(", ") if summary.capture.ip_versions else "None observed" }}
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Observation Field</th>
+            <th>Value</th>
+            <th>Status</th>
+            <th>Source</th>
+            <th>Evidence</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for obs in summary.observations %}
+          <tr>
+            <td><code>{{ obs.field }}</code></td>
+            <td>{{ obs.value }}</td>
+            <td><span class="badge status-{{ obs.status }}">{{ obs.status }}</span></td>
+            <td>{{ obs.source }}</td>
+            <td>
+              {% if obs.evidence %}
+                <ul class="ev-list">
+                  {% for ev in obs.evidence[:3] %}
+                  <li>{% if ev.frame_number %}Frame #{{ ev.frame_number }}: {% endif %}{{ ev.description }}</li>
+                  {% endfor %}
+                </ul>
+              {% else %}
+                <span class="muted">None</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 4. Security Score & Methodology -->
+    <div class="card">
+      <h2>3. Security Score and Methodology</h2>
+      <p class="muted">
+        Methodology v{{ summary.security.methodology_version }}: Starts at 100 and subtracts configured penalties
+        for confirmed and potential rule findings (capped per rule and overall). Unknown or missing evidence
+        never subtracts points.
+      </p>
+      {% if summary.security.penalties %}
+      <table>
+        <thead>
+          <tr>
+            <th>Rule ID</th>
+            <th>Finding ID</th>
+            <th>Severity</th>
+            <th>Status</th>
+            <th>Penalty Applied</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in summary.security.penalties %}
+          <tr>
+            <td><code>{{ item.rule_id }}</code></td>
+            <td><code>{{ item.finding_id }}</code></td>
+            <td><span class="badge sev-{{ item.severity }}">{{ item.severity }}</span></td>
+            <td>{{ item.status }}</td>
+            <td>-{{ item.penalty_applied }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="muted">No rule penalties were applied.</p>
+      {% endif %}
+    </div>
+
+    <!-- 5. Findings Table -->
+    <div class="card">
+      <h2>4. Security Findings</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Basis / Confidence</th>
+            <th>Finding &amp; Recommendation</th>
+            <th>Evidence</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for f in findings %}
+          <tr>
+            <td><span class="badge sev-{{ f.severity }}">{{ f.severity }}</span></td>
+            <td>
+              <strong>{{ f.assessment_status }}</strong><br />
+              <span class="muted">Confidence: {{ (f.confidence_score * 100) | round(0) | int }}%</span>
+            </td>
+            <td>
+              <strong>{{ f.title }}</strong> (<code>{{ f.finding_id }}</code>)<br />
+              <span>{{ f.description }}</span><br />
+              <span class="muted"><strong>Recommendation:</strong> {{ f.recommendation }}</span>
+            </td>
+            <td>
+              {% if f.evidence_refs %}
+                <ul class="ev-list">
+                  {% for ev in f.evidence_refs[:4] %}
+                  <li>{% if ev.frame_number %}Frame #{{ ev.frame_number }}: {% endif %}{{ ev.description }}</li>
+                  {% endfor %}
+                </ul>
+              {% else %}
+                <span class="muted">No packet evidence</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 6. ML Traffic-Pattern Estimate -->
+    <div class="card">
+      <h2>5. Traffic-Pattern Estimate (Optional ML Module)</h2>
+      {% if summary.ml.available %}
+        <p>
+          <strong>Estimated Traffic Pattern:</strong> {{ summary.ml.predicted_class }}
+          (Confidence: {{ (summary.ml.confidence * 100) | round(1) }}%)
+        </p>
+        <p class="muted">
+          Model: {{ summary.ml.model_name }} v{{ summary.ml.model_version }}
+          {% if summary.ml.low_confidence_warning %} — <strong>Low-confidence warning:</strong> {{ summary.ml.reason }}{% endif %}
+        </p>
+        <p class="muted">{{ summary.ml.limitations }}</p>
+      {% else %}
+        <p class="muted">ML traffic-pattern classification unavailable: {{ summary.ml.reason or "Not configured" }}.</p>
+      {% endif %}
+    </div>
+
+    <!-- 7. Evidence Coverage & Unknown Fields -->
+    <div class="card">
+      <h2>6. Evidence Coverage and Unknown Fields</h2>
+      {% set unknown_obs = summary.observations | selectattr("status", "equalto", "unknown") | list %}
+      {% if unknown_obs %}
+        <p class="muted">The following protocol properties could not be confirmed from available capture/configuration evidence:</p>
+        <ul>
+          {% for obs in unknown_obs %}
+          <li><code>{{ obs.field }}</code></li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="muted">All tracked protocol properties were observed or configured.</p>
+      {% endif %}
+    </div>
+
+    <!-- 8. Limitations & Disclaimer -->
+    <div class="card">
+      <h2>7. Limitations and Disclaimer</h2>
+      <ul class="muted">
+        <li>This framework analyzes observable metadata and unencrypted handshake fields; it does not decrypt ESP payloads without authorized key workflows.</li>
+        <li>A provisional or high rule-based score is a prioritization aid, not a formal security certification.</li>
+        <li>ML traffic-pattern estimates reflect packet size and timing statistics and do not identify exact inner applications with certainty.</li>
+        <li>Designed strictly for authorized network captures and controlled security testing environments.</li>
+      </ul>
+    </div>
+  </div>
+</body>
+</html>

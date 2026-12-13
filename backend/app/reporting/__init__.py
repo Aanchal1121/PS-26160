@@ -1,0 +1,1 @@
+"""HTML technical report generation."""
